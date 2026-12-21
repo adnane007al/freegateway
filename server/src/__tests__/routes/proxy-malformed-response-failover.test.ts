@@ -44,7 +44,10 @@ const GOOD_RESULT = {
   usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 },
 };
 
-async function* throwingStream() {
+// This generator intentionally throws before producing any chunk; there is no
+// value to yield. Keep the generator shape for the streaming provider mock.
+// eslint-disable-next-line require-yield
+async function* throwingStream(): AsyncGenerator<any> {
   throw new SyntaxError('Unexpected token \'<\', "<html>502 Bad Gateway</html>" is not valid JSON');
 }
 
