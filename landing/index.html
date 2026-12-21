@@ -423,7 +423,7 @@ code,.mono{font-family:var(--mono);font-size:.88em;font-variant-ligatures:none}
   <section class="hero">
     <div class="wrap hero__grid">
       <div>
-        <span class="hero__eyebrow"><i></i> v0.16.22 &middot; MIT &middot; runs on your machine</span>
+        <span class="hero__eyebrow"><i></i> v0.16.24 &middot; MIT &middot; runs on your machine</span>
         <h1>Every free LLM provider, behind <em>one</em> endpoint.</h1>
         <p class="hero__lede">
           Point any OpenAI-compatible client at <code>localhost:3001</code>. FreeGateway
@@ -978,14 +978,14 @@ pnpm run desktop:dev</pre>
 
   /* Release assets: point the download buttons at real artifacts.
      Pinned to an explicit tag rather than /releases/latest. `latest` is a
-     moving target — it followed v0.16.21 right up until v0.16.22 was
+     moving target — it followed v0.16.23 right up until v0.16.24 is
      published, so the buttons kept handing out the previous installer. The
      tag endpoint keeps every button on one known version until VERSION is
      bumped here on purpose, and it also makes the fallback (a platform with
      no build for this release) land on the right release page instead of the
      generic releases list. */
   var REPO = "adnane007al/freegateway";
-  var VERSION = "v0.16.22";
+  var VERSION = "v0.16.24";
   var RELEASES = "https://github.com/" + REPO + "/releases/tag/" + VERSION;
   var API = "https://api.github.com/repos/" + REPO + "/releases/tags/" + VERSION;
 
