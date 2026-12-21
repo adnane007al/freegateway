@@ -81,6 +81,25 @@ describe('handleProcessError', () => {
     expect(decision).toBe('fatal');
     expect(exit).toHaveBeenCalledExactlyOnceWith(1);
   });
+
+  it('keepAlive logs an unexpected error and keeps the process running instead of exiting', () => {
+    const exit = vi.fn();
+    const log = vi.fn();
+    const err = new TypeError('boom');
+    const decision = handleProcessError('unhandledRejection', err, { exit, log, keepAlive: true });
+    expect(decision).toBe('kept-alive');
+    expect(exit).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('keep-alive'), err);
+  });
+
+  it('keepAlive still swallows transport errors without exiting', () => {
+    const exit = vi.fn();
+    const log = vi.fn();
+    const decision = handleProcessError('uncaughtException', Object.assign(new Error('x'), { code: 'ECONNRESET' }), { exit, log, keepAlive: true });
+    expect(decision).toBe('swallow');
+    expect(exit).not.toHaveBeenCalled();
+  });
 });
 
 describe('dead stdio', () => {

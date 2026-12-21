@@ -55,7 +55,7 @@ export function isTransportError(err: unknown): boolean {
   return TRANSPORT_MESSAGE_HINTS.some(h => joined.includes(h));
 }
 
-export type ProcessErrorDecision = 'swallow' | 'fatal';
+export type ProcessErrorDecision = 'swallow' | 'fatal' | 'kept-alive';
 
 /** Pure: swallow transport errors, treat everything else as fatal. */
 export function classifyProcessError(err: unknown): ProcessErrorDecision {
@@ -75,11 +75,17 @@ export interface SafetyNetHooks {
   /** Set false to skip registering process.on() handlers (e.g. in test environments
    *  or runtimes that do not expose a Node process). Default: true. */
   hasProcessHooks?: boolean;
+  /** When true, contain unexpected non-transport errors too: log the full error
+   *  and keep the process running instead of exiting 1. Used by the desktop
+   *  embedder, where exiting the shared process would take down the tray app
+   *  and the gateway running inside it. Default: false (fail fast). */
+  keepAlive?: boolean;
 }
 
 /** Decide and act on a process-level error. Returns the decision so callers and
  *  tests can assert behavior. `fatal` exits 1 (preserving Node's default
- *  fail-fast); `swallow` logs and lets the process continue. */
+ *  fail-fast); `swallow` logs and lets the process continue; `kept-alive` is
+ *  the keepAlive-mode equivalent of fatal — logged, no exit. */
 export function handleProcessError(
   kind: 'uncaughtException' | 'unhandledRejection',
   err: unknown,
@@ -95,6 +101,10 @@ export function handleProcessError(
   if (decision === 'swallow') {
     log(`[safety-net] swallowed transient ${kind}: ${describeError(err)}`);
     return 'swallow';
+  }
+  if (hooks.keepAlive) {
+    log(`[safety-net] contained unexpected ${kind} (keep-alive mode):`, err);
+    return 'kept-alive';
   }
   log(`[safety-net] fatal ${kind}:`, err);
   (hooks.exit ?? process.exit)(1);

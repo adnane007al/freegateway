@@ -16,7 +16,8 @@
     "modelsMenu": "រុករកប្រភេទម៉ូដែល",
     "agents": "ភ្នាក់ងារ",
     "logs": "កំណត់ហេតុ",
-    "analyticsMenu": "ទំព័រវិភាគ"
+    "analyticsMenu": "ទំព័រវិភាគ",
+    "routingLive": "Live routing"
   },
   "auth": {
     "createYourAccount": "បង្កើតគណនីរបស់អ្នក",
@@ -1349,5 +1350,33 @@
     "showHelp": "Show this shortcuts help",
     "close": "Close dialog / palette",
     "closeButton": "Close"
+  },
+  "routingLive": {
+    "title": "Live routing",
+    "description": "Watch every model attempt as requests route and fail over in real time.",
+    "emptyTitle": "No routing activity yet",
+    "empty": "Send a request through the gateway and its model attempts will stream in here.",
+    "connecting": "Connecting",
+    "live": "Live",
+    "disconnected": "Disconnected",
+    "pause": "Pause",
+    "resume": "Resume",
+    "clear": "Clear",
+    "attempts": "Attempts",
+    "succeeded": "Succeeded",
+    "failed": "Failed",
+    "colTime": "Time",
+    "colSurface": "Surface",
+    "colRequested": "Requested",
+    "colModel": "Model",
+    "colAttempt": "Hop",
+    "colStatus": "Status",
+    "colLatency": "Latency",
+    "status": {
+      "start": "Trying",
+      "ok": "Served",
+      "committed": "Streamed",
+      "failed": "Failed"
+    }
   }
 }

@@ -269,6 +269,41 @@ describe('isRetryableError', () => {
     });
   });
 
+  describe('malformed upstream 200 bodies fail over to the next candidate', () => {
+    it('treats the openai-compat non-JSON 200 error as retryable', () => {
+      expect(isRetryableError(new Error(
+        'Custom API returned 200 with a non-JSON body — the endpoint is not OpenAI-compatible. Check the base URL.',
+      ))).toBe(true);
+    });
+
+    it('treats a truncated mid-stream body as retryable', () => {
+      expect(isRetryableError(new Error(
+        'Kilo returned 200 but the response body was truncated mid-stream (likely an idle-keepalive timeout at an upstream proxy or CDN).',
+      ))).toBe(true);
+    });
+
+    it('treats an SSE response with no body as retryable', () => {
+      expect(isRetryableError(new Error('No response body'))).toBe(true);
+    });
+
+    it('treats raw JSON.parse SyntaxErrors from upstream bodies as retryable', () => {
+      let modern: unknown;
+      let truncated: unknown;
+      let ndjson: unknown;
+      try { JSON.parse('<html>502 Bad Gateway</html>'); } catch (err) { modern = err; }
+      try { JSON.parse('{"choices":[{"message":'); } catch (err) { truncated = err; }
+      try { JSON.parse('{"a":1}\n{"b":2}'); } catch (err) { ndjson = err; }
+      expect(isRetryableError(modern)).toBe(true);
+      expect(isRetryableError(truncated)).toBe(true);
+      expect(isRetryableError(ndjson)).toBe(true);
+    });
+
+    it('does NOT treat non-JSON SyntaxErrors or generic TypeErrors as retryable', () => {
+      expect(isRetryableError(new SyntaxError('Cannot use import statement outside a module'))).toBe(false);
+      expect(isRetryableError(new TypeError("Cannot read properties of undefined (reading 'x')"))).toBe(false);
+    });
+  });
+
   describe('existing categories still classify correctly', () => {
     it('429 / rate limits are retryable', () => {
       expect(isRetryableError(new Error('429 Too Many Requests'))).toBe(true);

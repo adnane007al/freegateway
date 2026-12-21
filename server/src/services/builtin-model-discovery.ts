@@ -363,5 +363,7 @@ export function resetBuiltinDiscoveryThrottle(): void {
 export function startBuiltinModelDiscovery(db: Db, scheduler: Scheduler): (() => void) | null {
   const intervalMs = customModelSyncIntervalMs();
   if (intervalMs <= 0 || builtinDiscoveryMode() !== 'auto') return null;
-  return scheduler.every(intervalMs, () => { void runBuiltinModelDiscovery(db); }, { name: 'builtin-model-discovery' });
+  // Return the promise (do not `void` it) so the scheduler can contain an
+  // unexpected rejection instead of it surfacing as an unhandledRejection.
+  return scheduler.every(intervalMs, () => runBuiltinModelDiscovery(db), { name: 'builtin-model-discovery' });
 }

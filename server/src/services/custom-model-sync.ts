@@ -142,5 +142,7 @@ export async function runCustomModelSync(db: Db): Promise<CustomModelSyncResult>
 export function startCustomModelSync(db: Db, scheduler: Scheduler): (() => void) | null {
   const intervalMs = customModelSyncIntervalMs();
   if (intervalMs <= 0) return null;
-  return scheduler.every(intervalMs, () => { void runCustomModelSync(db); }, { name: 'custom-model-sync' });
+  // Return the promise (do not `void` it) so the scheduler can contain an
+  // unexpected rejection instead of it surfacing as an unhandledRejection.
+  return scheduler.every(intervalMs, () => runCustomModelSync(db), { name: 'custom-model-sync' });
 }

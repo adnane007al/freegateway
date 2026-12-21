@@ -268,5 +268,5 @@ export function startDbBackupPump(db: Db, scheduler: Scheduler, dbPath = getDefa
     });
   };
   run();
-  return scheduler.every(backupIntervalMs(), run);
+  return scheduler.every(backupIntervalMs(), run, { name: 'db-backup' });
 }

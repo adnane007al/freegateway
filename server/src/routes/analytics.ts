@@ -5,6 +5,7 @@ import { FALLBACK_INPUT_PER_M, FALLBACK_OUTPUT_PER_M } from '../db/model-pricing
 import { providerIdFor, providerDisplayName } from '../lib/provider-identity.js';
 import { normalizeBaseUrl } from '../lib/endpoint-scope.js';
 import { searchAnalytics, type SearchAnalyticsRange } from '../services/search.js';
+import { getRecentRoutingEvents, subscribeRoutingEvents, type RoutingAttemptEvent } from '../lib/routing-events.js';
 
 export const analyticsRouter: Router = Router();
 
@@ -849,4 +850,46 @@ analyticsRouter.get('/requests/:id', (req: Request, res: Response) => {
       errorSummary: a.error_summary ?? null,
     })),
   });
+});
+
+// Live routing activity (SSE). Mounted under /api/analytics, so it inherits
+// the dashboard session check from app.ts. The browser cannot send an
+// Authorization header with a native EventSource, so the client consumes this
+// with fetch() + a ReadableStream reader instead.
+//
+// Each frame is one routing attempt (start or end). A short replay of the tail
+// is sent on connect so a freshly opened view is immediately useful, and a
+// comment heartbeat keeps idle connections alive through proxies. Subscribers
+// and the heartbeat are always torn down on close — without that, navigating
+// away from the page would leak a listener per visit.
+analyticsRouter.get('/routing/live', (req: Request, res: Response) => {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  let closed = false;
+  const send = (event: RoutingAttemptEvent): void => {
+    if (closed) return;
+    res.write(`event: routing_attempt\ndata: ${JSON.stringify(event)}\n\n`);
+  };
+
+  for (const event of getRecentRoutingEvents()) send(event);
+  res.write(': connected\n\n');
+
+  const unsubscribe = subscribeRoutingEvents(send);
+  const heartbeat = setInterval(() => {
+    if (!closed) res.write(': keepalive\n\n');
+  }, 15_000);
+
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    clearInterval(heartbeat);
+    unsubscribe();
+    res.end();
+  };
+  req.on('close', close);
+  req.on('aborted', close);
 });

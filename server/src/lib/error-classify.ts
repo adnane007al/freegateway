@@ -93,6 +93,16 @@ export function isRetryableError(err: any): boolean {
     || msg.includes('in-band provider error')
     || msg.includes('stream ended unexpectedly')
     || msg.includes('stream stalled')
+    // Malformed upstream 200 bodies: a 200 whose body isn't a single JSON
+    // document (HTML error/portal page, native NDJSON at an OpenAI path, a
+    // response cut off mid-body, or a raw JSON.parse SyntaxError from an
+    // adapter that doesn't wrap it). Every adapter throws these before any
+    // byte reaches the client, so another candidate can serve the request
+    // instead of the chain aborting with an immediate 502.
+    || msg.includes('non-json body')
+    || msg.includes('no response body')
+    || msg.includes('truncated mid-stream')
+    || isMalformedJsonError(err)
     // First-byte timeout (#584): the grace budget expired before ANY byte
     // reached the client, so the next candidate can serve it invisibly.
     || msg.includes('no first byte')
@@ -108,6 +118,20 @@ export function isRetryableError(err: any): boolean {
     // above is unchanged, and this is a second, structured signal for the
     // errors whose real cause never reaches the text we match on.
     || isTransportError(err);
+}
+
+/** True for a JSON.parse failure on an upstream body (a SyntaxError mentioning
+ *  JSON or one of V8's parse-error phrasings). Narrow on purpose: a
+ *  SyntaxError from anywhere else is a bug, not a provider fault. */
+function isMalformedJsonError(err: any): boolean {
+  const name = err?.name ?? '';
+  if (name !== 'SyntaxError') return false;
+  const msg = (err?.message ?? '').toLowerCase();
+  return msg.includes('json')
+    || msg.includes('unexpected token')
+    || msg.includes('unexpected end')
+    || msg.includes('unexpected non-whitespace')
+    || msg.includes('unterminated');
 }
 
 // ── Transport failures hidden in the cause chain (undici) ────────────────────

@@ -1269,11 +1269,16 @@ export function startCatalogSync(scheduler: Scheduler): void {
   }
   reapplyCachedCatalog();
   const run = () => {
-    void refreshLicenseStatus();
-    void syncCatalog();
+    // License refresh is informational; keep it from becoming an unhandled
+    // rejection and return syncCatalog() so the scheduler contains any outer
+    // failure (e.g. a DB read before syncCatalog's own try/catch).
+    void refreshLicenseStatus().catch(err => {
+      console.warn(`[catalog-sync] license refresh failed: ${err instanceof Error ? err.message : err}`);
+    });
+    return syncCatalog().then(() => undefined);
   };
-  cancelBootTimer = scheduler.after(BOOT_DELAY_MS, run);
-  cancelInterval = scheduler.every(SYNC_INTERVAL_MS, run);
+  cancelBootTimer = scheduler.after(BOOT_DELAY_MS, run, { name: 'catalog-sync-boot' });
+  cancelInterval = scheduler.every(SYNC_INTERVAL_MS, run, { name: 'catalog-sync' });
   console.log(`[catalog-sync] polling ${catalogBaseUrl()} every ${SYNC_INTERVAL_MS / 3600000}h`);
 }
 

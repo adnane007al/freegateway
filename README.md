@@ -134,6 +134,36 @@ pnpm dev
 For a repeatable setup use `./scripts/dev-bootstrap.sh` (Bash) or
 `.\scripts\dev-bootstrap.ps1` (PowerShell) — each preserves an existing `.env`.
 
+### Run 24/7 (automatic failover + auto-restart)
+
+FreeGateway is built to keep serving without supervision:
+
+- **Model/provider failover** — with `model: "auto"` (or any routed model), a request that
+  hits a rate limit, 5xx, timeout, stalled stream, broken transport, or a malformed provider
+  response is moved to the next healthy candidate in the chain. Cooled-down models return
+  automatically (health checks, cooldown probes, optional `MODEL_PROBE_ENABLED=1`), and
+  background jobs are isolated so one failing sync/backup never stops the gateway.
+- **Process auto-restart (local/VPS)** — built and supervised by a tiny cross-platform script:
+
+  ```bash
+  pnpm run start:forever
+  ```
+
+  It builds `server/`, starts `server/dist/index.js`, and restarts it automatically if the
+  process exits, with exponential backoff (1s → 30s, no restart limit by default). `Ctrl+C`
+  / `SIGTERM` stops the server gracefully without restarting it. Tune with
+  `FREEGATEWAY_RESTART_BASE_MS`, `FREEGATEWAY_RESTART_MAX_MS`, `FREEGATEWAY_RESTART_HEALTHY_MS`,
+  `FREEGATEWAY_RESTART_MAX` (0 = unlimited), `FREEGATEWAY_SHUTDOWN_GRACE_MS`.
+- **Docker** — the bundled compose file runs with `restart: unless-stopped` and a `/api/ping`
+  healthcheck, so the container comes back after crashes and host reboots (`docker compose up -d`).
+- **Desktop app** — keep it running in the tray; the embedded server contains background
+  errors and keeps serving instead of exiting the app.
+
+Failover timing is tunable in `.env` (see `.env.example`): `FALLBACK_TIME_BUDGET_MS`
+(default 45s), `PROVIDER_STREAM_STALL_TIMEOUT_MS` (default 90s),
+`HEALTH_CHECK_INTERVAL_MS` (default 5m), and `STREAM_KEEPALIVE_MS` for long reasoning
+models that would otherwise trip a client's idle timeout.
+
 ## Using the API
 
 ```python

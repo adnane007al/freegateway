@@ -42,6 +42,7 @@ const modelItems = [
 const analyticsItems = [
   { to: '/analytics', labelKey: 'nav.analytics' },
   { to: '/logs', labelKey: 'nav.logs' },
+  { to: '/analytics/routing', labelKey: 'nav.routingLive' },
 ]
 
 const navMenus: Record<string, { items: { to: string; labelKey: string }[]; isActive: (p: string) => boolean }> = {

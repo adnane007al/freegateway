@@ -29,6 +29,20 @@ import { installGracefulShutdown } from './lib/graceful-shutdown.js';
 // is active for the whole process lifetime including startup logging.
 installLogRedaction();
 
+// Run one post-listen startup step. A flaky background subsystem that throws
+// while starting (catalog sync, model probe, backup pump, …) must never abort
+// the remaining steps: the gateway is already listening, and 24/7 uptime
+// depends on the rest of the safety net coming up around it. Deliberately
+// named without an install/start/cleanup/restore/load prefix so the desktop
+// boot-sequence cross-check does not mistake this helper for a startup step.
+function bootStep(name: string, fn: () => void): void {
+  try {
+    fn();
+  } catch (err: any) {
+    console.error(`[boot] ${name} failed to start: ${err?.message ?? err}`);
+  }
+}
+
 async function main() {
   const config = loadConfig();
   const { port: PORT, host: HOST } = config;
@@ -82,14 +96,14 @@ async function main() {
     const display = host.includes(':') ? `[${host}]` : host;
     console.log(`Server running on http://${display}:${PORT}`);
     console.log(`Proxy endpoint: http://${display}:${PORT}/v1/chat/completions`);
-    startHealthChecker(scheduler);
-    startCatalogSync(scheduler);
-    startCooldownProbe(scheduler);
-    startModelProbe(scheduler);
-    startDbBackupPump(getDb(), scheduler, config.dbPath ?? undefined);
-    startBackupScheduler(scheduler);
-    startCustomModelSync(getDb(), scheduler);
-    startBuiltinModelDiscovery(getDb(), scheduler);
+    bootStep('health checker', () => startHealthChecker(scheduler));
+    bootStep('catalog sync', () => startCatalogSync(scheduler));
+    bootStep('cooldown probe', () => startCooldownProbe(scheduler));
+    bootStep('model probe', () => startModelProbe(scheduler));
+    bootStep('db backup pump', () => startDbBackupPump(getDb(), scheduler, config.dbPath ?? undefined));
+    bootStep('backup scheduler', () => startBackupScheduler(scheduler));
+    bootStep('custom model sync', () => startCustomModelSync(getDb(), scheduler));
+    bootStep('builtin model discovery', () => startBuiltinModelDiscovery(getDb(), scheduler));
 
     // Post-sleep recovery: while the host was suspended (laptop lid, VM
     // pause) timers and keep-alive sockets froze, so the first requests after
@@ -101,7 +115,11 @@ async function main() {
       async onWake(event) {
         const idle = Math.round(event.idleMs / 1000);
         console.log(`[wake] resumed after ~${idle}s (${event.reason}${event.signal ? `:${event.signal}` : ''}) — flushing stale sockets, re-probing keys`);
-        flushProxyCache();
+        try {
+          flushProxyCache();
+        } catch (err: any) {
+          console.error(`[wake] proxy flush failed: ${err?.message ?? err}`);
+        }
         try {
           // Forced: every status predates the sleep, so the recency skip and
           // provider spacing of a scheduled pass would only delay the picture.

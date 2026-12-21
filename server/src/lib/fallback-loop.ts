@@ -65,6 +65,7 @@ import { logRequest, persistRequestAttempts } from './request-log.js';
 import { withKeyProxy } from './proxy.js';
 import { getEndpointTimeBudgetMs } from './ttfb-budget.js';
 import { learnOutputCapFromError, learnedOutputCap } from './output-cap.js';
+import { publishRoutingEvent, type RoutingAttemptInput } from './routing-events.js';
 
 // Every surface caps failover hops at the same number.
 export const FALLBACK_MAX_RETRIES = 20;
@@ -1437,6 +1438,22 @@ async function runFallbackLoopAttempts(hooks: FallbackHooks, trace: RequestTrace
   };
   let lastError: any = null;
 
+  // Live dashboard feed: one start + one end event per dispatched attempt,
+  // emitted here so every surface is covered without touching its adapter.
+  // The identity fields come from the surface hook when it supplies them.
+  const emitRouting = (event: RoutingAttemptInput): void => {
+    publishRoutingEvent({
+      ...event,
+      ts: new Date().toISOString(),
+      requestId: hooks.logIdentity?.requestId ?? null,
+      surface: hooks.logIdentity?.surface ?? null,
+      requestedModel: hooks.logIdentity?.requestedModel ?? null,
+      outcome: event.outcome ?? null,
+      durationMs: event.durationMs ?? null,
+      errorSummary: event.errorSummary ?? null,
+    });
+  };
+
   // Circuit-breaker guardrail (default off): the Nth consecutive upstream
   // failure aborts the chain with a 503 instead of grinding the remaining
   // candidates of a pool that is failing across the board. Auth failures count
@@ -1521,6 +1538,8 @@ async function runFallbackLoopAttempts(hooks: FallbackHooks, trace: RequestTrace
     // drill-down needs to answer "why did this hop fail".
     const attemptStartedAt = Date.now();
     const traceAttempt = (outcome: AttemptOutcome, err?: any): void => {
+      const durationMs = Date.now() - attemptStartedAt;
+      const errorSummary = err != null ? summarizeAttemptError(err?.message) : null;
       trace.records.push({
         ordinal: trace.records.length,
         platform: route.platform,
@@ -1529,8 +1548,21 @@ async function runFallbackLoopAttempts(hooks: FallbackHooks, trace: RequestTrace
         keyLabel: route.keyLabel ?? null,
         outcome,
         startOffsetMs: attemptStartedAt - startedAt,
-        durationMs: Date.now() - attemptStartedAt,
-        errorSummary: err != null ? summarizeAttemptError(err?.message) : null,
+        durationMs,
+        errorSummary,
+      });
+      emitRouting({
+        type: 'attempt_end',
+        attempt,
+        platform: route.platform,
+        modelId: route.modelId,
+        provider: route.displayName ?? null,
+        keyLabel: route.keyLabel ?? null,
+        keyOrdinal: keyOrdinal(route),
+        endpointScope: route.endpointScope ?? null,
+        outcome,
+        durationMs,
+        errorSummary,
       });
     };
 
@@ -1565,6 +1597,16 @@ async function runFallbackLoopAttempts(hooks: FallbackHooks, trace: RequestTrace
         }, remaining);
       }
     }
+    emitRouting({
+      type: 'attempt_start',
+      attempt,
+      platform: route.platform,
+      modelId: route.modelId,
+      provider: route.displayName ?? null,
+      keyLabel: route.keyLabel ?? null,
+      keyOrdinal: keyOrdinal(route),
+      endpointScope: route.endpointScope ?? null,
+    });
     let outcome: DispatchOutcome;
     try {
       // #590 (per-key proxy): if THIS key carries its own proxy URL, route the

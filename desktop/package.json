@@ -1,6 +1,7 @@
 {
   "name": "freegateway-desktop",
-  "version": "0.16.23",
+
+  "version": "0.16.24",
   "description": "FreeGateway menu-bar app — local OpenAI-compatible LLM router",
   "author": {
     "name": "adnane007al",

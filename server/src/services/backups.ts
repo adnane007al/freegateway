@@ -620,7 +620,7 @@ export function startBackupScheduler(scheduler: Scheduler): () => void {
     }
   };
 
-  const stop = scheduler.every(60_000, tick);
+  const stop = scheduler.every(60_000, tick, { name: 'auto-backup' });
   tick();
   return stop;
 }

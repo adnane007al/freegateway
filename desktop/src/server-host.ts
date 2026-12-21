@@ -43,6 +43,16 @@ export function backupBeforeUpdate(): string {
   return createBackup(getDb(), { source: 'pre-update' }).filename;
 }
 
+// Run one post-listen startup step, containing a synchronous throw so a single
+// flaky background subsystem cannot abort the rest of the boot sequence.
+function bootStep(name: string, fn: () => void): void {
+  try {
+    fn();
+  } catch (err: any) {
+    console.error(`[boot] ${name} failed to start: ${err?.message ?? err}`);
+  }
+}
+
 export interface StartOptions {
   dbPath: string;
   clientDist: string;
@@ -105,8 +115,11 @@ export async function startServer(opts: StartOptions): Promise<ServerHandle> {
   // is installed, and wrapping in the other order would tee raw secrets to disk.
   installLogRedaction();
   // A late provider socket reset (undici emits with no listener) must down the
-  // request, not the whole menu-bar app.
-  installProcessSafetyNet();
+  // request, not the whole menu-bar app. keepAlive extends that to unexpected
+  // asynchronous errors anywhere in the embedded server: log the full error and
+  // keep the 24/7 gateway (and the tray app hosting it) alive instead of
+  // process.exit(1) taking both down.
+  installProcessSafetyNet({ keepAlive: true });
   // bundle-server.mjs stamps the build identity via esbuild `define`, which
   // rewrites only the exact `process.env.X` member expressions in this bundle.
   // routes/update.ts reads the values through a plain env object reference, so
@@ -152,13 +165,15 @@ export async function startServer(opts: StartOptions): Promise<ServerHandle> {
   // mirror server/src/index.ts. Without it both calls receive `undefined` and
   // throw "reading 'every'" on the first scheduler.every() during boot.
   const scheduler = new NodeScheduler();
-  startHealthChecker(scheduler);
-  startCatalogSync(scheduler);
-  startCooldownProbe(scheduler);
-  startModelProbe(scheduler);
-  startBackupScheduler(scheduler);
-  startCustomModelSync(getDb(), scheduler);
-  startBuiltinModelDiscovery(getDb(), scheduler);
+  // Same containment as server/src/index.ts: one background subsystem failing
+  // to start must not abort the remaining timers of an already-listening server.
+  bootStep('health checker', () => startHealthChecker(scheduler));
+  bootStep('catalog sync', () => startCatalogSync(scheduler));
+  bootStep('cooldown probe', () => startCooldownProbe(scheduler));
+  bootStep('model probe', () => startModelProbe(scheduler));
+  bootStep('backup scheduler', () => startBackupScheduler(scheduler));
+  bootStep('custom model sync', () => startCustomModelSync(getDb(), scheduler));
+  bootStep('builtin model discovery', () => startBuiltinModelDiscovery(getDb(), scheduler));
   // Post-sleep recovery — the menu-bar app on a laptop is the canonical
   // lid-close case: flush pooled sockets and force-re-probe every key so the
   // first request after wake doesn't ride a dead connection or a pre-sleep
@@ -167,7 +182,11 @@ export async function startServer(opts: StartOptions): Promise<ServerHandle> {
     async onWake(event) {
       const idle = Math.round(event.idleMs / 1000);
       console.log(`[wake] resumed after ~${idle}s (${event.reason}${event.signal ? `:${event.signal}` : ''}) — flushing stale sockets, re-probing keys`);
-      flushProxyCache();
+      try {
+        flushProxyCache();
+      } catch (err: any) {
+        console.error(`[wake] proxy flush failed: ${err?.message ?? err}`);
+      }
       try {
         await checkAllKeys({ force: true });
       } catch (err: any) {
