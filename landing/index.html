@@ -986,8 +986,20 @@ pnpm run desktop:dev</pre>
      generic releases list. */
   var REPO = "adnane007al/freegateway";
   var VERSION = "v0.16.24";
+  var NUM = VERSION.replace(/^v/, "");
   var RELEASES = "https://github.com/" + REPO + "/releases/tag/" + VERSION;
   var API = "https://api.github.com/repos/" + REPO + "/releases/tags/" + VERSION;
+  var DL_BASE = "https://github.com/" + REPO + "/releases/download/" + VERSION + "/";
+
+  /* Direct installer URLs for this pinned version. They start the download
+     immediately — no GitHub release/repo page — and are refined from the
+     release API below if the asset names ever change. */
+  var URLs = {
+    win: DL_BASE + "FreeGateway-Setup-" + NUM + ".exe",
+    "mac-arm": DL_BASE + "FreeGateway-" + NUM + "-arm64.dmg",
+    "mac-x64": DL_BASE + "FreeGateway-" + NUM + "-x64.dmg",
+    linux: DL_BASE + "FreeGateway-" + NUM + ".AppImage"
+  };
 
   function pick(assets, test) {
     var hit = assets.find(function (a) { return test(a.name.toLowerCase()); });
@@ -1007,7 +1019,10 @@ pnpm run desktop:dev</pre>
   try {
     if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
       navigator.userAgentData.getHighEntropyValues(["architecture"]).then(function (v) {
-        if (v && v.architecture) macArch = String(v.architecture).indexOf("arm") > -1 ? "arm64" : "x64";
+        if (v && v.architecture) {
+          macArch = String(v.architecture).indexOf("arm") > -1 ? "arm64" : "x64";
+          if (os === "mac") markPrimary(preferredKey());
+        }
       });
     }
   } catch (e) {}
@@ -1019,6 +1034,10 @@ pnpm run desktop:dev</pre>
     linux: "Download for Linux"
   };
 
+  function preferredKey() {
+    return os === "win" ? "win" : os === "mac" ? (macArch === "x64" ? "mac-x64" : "mac-arm") : os === "linux" ? "linux" : "win";
+  }
+
   function markPrimary(key) {
     document.querySelectorAll(".dl__btn").forEach(function (b) {
       if (b.dataset.os === key) b.dataset.primary = "1"; else delete b.dataset.primary;
@@ -1027,23 +1046,48 @@ pnpm run desktop:dev</pre>
     if (lbl) lbl.textContent = LABELS[key] || "Download the desktop app";
   }
 
-  var preferred = os === "win" ? "win" : os === "mac" ? (macArch === "x64" ? "mac-x64" : "mac-arm") : os === "linux" ? "linux" : "win";
+  var preferred = preferredKey();
   markPrimary(preferred);
 
+  function startDownload(url) {
+    var a = document.createElement("a");
+    a.href = url;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function downloadFor(key) {
+    assetsReady.then(function () {
+      startDownload(URLs[key] || RELEASES);
+    });
+  }
+
   document.querySelectorAll(".dl__btn").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      window.open(btn.dataset.url || RELEASES, "_blank", "noopener");
+    btn.addEventListener("click", function (e) {
+      e.preventDefault();
+      downloadFor(btn.dataset.os);
     });
   });
 
-  fetch(API, { headers: { Accept: "application/vnd.github+json" } })
+  var heroBtn = document.getElementById("hero-dl");
+  if (heroBtn) {
+    heroBtn.addEventListener("click", function (e) {
+      e.preventDefault();
+      downloadFor(preferredKey());
+    });
+  }
+
+  var assetsReady = fetch(API, { headers: { Accept: "application/vnd.github+json" } })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
       if (!data) return;
       var assets = data.assets || [];
       var ver = document.getElementById("get-ver");
       if (ver) ver.innerHTML = "release &middot; <b>" + (data.tag_name || VERSION) + "</b>";
-      var urls = {
+      var found = {
         win: pick(assets, function (n) { return n.endsWith(".exe") && n.indexOf("setup") > -1; }),
         "mac-arm": pick(assets, function (n) { return n.endsWith(".dmg") && (n.indexOf("arm64") > -1 || n.indexOf("aarch64") > -1); }),
         "mac-x64": pick(assets, function (n) { return n.endsWith(".dmg") && (n.indexOf("x64") > -1 || n.indexOf("intel") > -1); }),
@@ -1051,10 +1095,10 @@ pnpm run desktop:dev</pre>
                pick(assets, function (n) { return n.endsWith(".deb"); }) ||
                pick(assets, function (n) { return n.endsWith(".rpm"); })
       };
-      document.querySelectorAll(".dl__btn").forEach(function (btn) {
-        if (urls[btn.dataset.os]) btn.dataset.url = urls[btn.dataset.os];
-      });
+      Object.keys(found).forEach(function (k) { if (found[k]) URLs[k] = found[k]; });
     })
+    .catch(function () {});
+
   (function () {
     var el = document.getElementById("download-count");
     fetch("https://api.github.com/repos/adnane007al/freegateway/releases", { headers: { "Accept": "application/vnd.github+json" } })
