@@ -994,12 +994,14 @@ pnpm run desktop:dev</pre>
   /* Direct installer URLs for this pinned version. They start the download
      immediately — no GitHub release/repo page — and are refined from the
      release API below if the asset names ever change. */
-  var URLs = {
+  var FALLBACK_URLS = {
     win: DL_BASE + "FreeGateway-Setup-" + NUM + ".exe",
     "mac-arm": DL_BASE + "FreeGateway-" + NUM + "-arm64.dmg",
     "mac-x64": DL_BASE + "FreeGateway-" + NUM + "-x64.dmg",
     linux: DL_BASE + "FreeGateway-" + NUM + ".AppImage"
   };
+  var URLs = {};
+  var releaseStatus = "pending";
 
   function pick(assets, test) {
     var hit = assets.find(function (a) { return test(a.name.toLowerCase()); });
@@ -1059,9 +1061,26 @@ pnpm run desktop:dev</pre>
     a.remove();
   }
 
+  function showDownloadNotice(msg) {
+    var existing = document.getElementById("dl-notice");
+    if (existing) existing.remove();
+    var p = document.createElement("p");
+    p.id = "dl-notice";
+    p.textContent = msg;
+    p.style.cssText = "margin:10px 0 0;font-family:var(--mono);font-size:11.5px;color:var(--dim)";
+    var list = document.getElementById("dl-list");
+    if (list && list.parentNode) list.parentNode.insertBefore(p, list.nextSibling);
+  }
+
   function downloadFor(key) {
     assetsReady.then(function () {
-      startDownload(URLs[key] || RELEASES);
+      if (URLs[key]) {
+        startDownload(URLs[key]);
+      } else if (releaseStatus === "pending") {
+        showDownloadNotice("v" + NUM + " installers are finishing up — please try again in a few minutes.");
+      } else {
+        showDownloadNotice("Could not reach the release right now — please try again shortly.");
+      }
     });
   }
 
@@ -1081,23 +1100,33 @@ pnpm run desktop:dev</pre>
   }
 
   var assetsReady = fetch(API, { headers: { Accept: "application/vnd.github+json" } })
-    .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (data) {
-      if (!data) return;
-      var assets = data.assets || [];
-      var ver = document.getElementById("get-ver");
-      if (ver) ver.innerHTML = "release &middot; <b>" + (data.tag_name || VERSION) + "</b>";
-      var found = {
-        win: pick(assets, function (n) { return n.endsWith(".exe") && n.indexOf("setup") > -1; }),
-        "mac-arm": pick(assets, function (n) { return n.endsWith(".dmg") && (n.indexOf("arm64") > -1 || n.indexOf("aarch64") > -1); }),
-        "mac-x64": pick(assets, function (n) { return n.endsWith(".dmg") && (n.indexOf("x64") > -1 || n.indexOf("intel") > -1); }),
-        linux: pick(assets, function (n) { return n.endsWith(".appimage"); }) ||
-               pick(assets, function (n) { return n.endsWith(".deb"); }) ||
-               pick(assets, function (n) { return n.endsWith(".rpm"); })
-      };
-      Object.keys(found).forEach(function (k) { if (found[k]) URLs[k] = found[k]; });
+    .then(function (r) {
+      releaseStatus = r.ok ? "published" : (r.status === 404 ? "pending" : "error");
+      return r.ok ? r.json() : null;
     })
-    .catch(function () {});
+    .then(function (data) {
+      if (data) {
+        var assets = data.assets || [];
+        var ver = document.getElementById("get-ver");
+        if (ver) ver.innerHTML = "release &middot; <b>" + (data.tag_name || VERSION) + "</b>";
+        var found = {
+          win: pick(assets, function (n) { return n.endsWith(".exe") && n.indexOf("setup") > -1; }),
+          "mac-arm": pick(assets, function (n) { return n.endsWith(".dmg") && (n.indexOf("arm64") > -1 || n.indexOf("aarch64") > -1); }),
+          "mac-x64": pick(assets, function (n) { return n.endsWith(".dmg") && (n.indexOf("x64") > -1 || n.indexOf("intel") > -1); }),
+          linux: pick(assets, function (n) { return n.endsWith(".appimage"); }) ||
+                 pick(assets, function (n) { return n.endsWith(".deb"); }) ||
+                 pick(assets, function (n) { return n.endsWith(".rpm"); })
+        };
+        URLs = Object.assign({}, FALLBACK_URLS);
+        Object.keys(found).forEach(function (k) { if (found[k]) URLs[k] = found[k]; });
+      } else if (releaseStatus === "error") {
+        URLs = FALLBACK_URLS;
+      }
+    })
+    .catch(function () {
+      releaseStatus = "error";
+      URLs = FALLBACK_URLS;
+    });
 
   (function () {
     var el = document.getElementById("download-count");
