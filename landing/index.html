@@ -1099,7 +1099,7 @@ pnpm run desktop:dev</pre>
     });
   }
 
-  var assetsReady = fetch(API, { headers: { Accept: "application/vnd.github+json" } })
+  var assetsReady = fetch(API, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" })
     .then(function (r) {
       releaseStatus = r.ok ? "published" : (r.status === 404 ? "pending" : "error");
       return r.ok ? r.json() : null;
